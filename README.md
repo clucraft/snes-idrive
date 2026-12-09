@@ -60,8 +60,20 @@ That steers the menus and is enough for a slow game; for nearly every SNES game 
 ### The picture
 
 - **256 x 224, three screen pixels to each of the console's,** beside a panel with the controls. A game that uses the console's 239 lines still fits the screen's 720.
+- **Wider, up to the whole screen** (since 0.3.0): the setting *Picture width*. The picture is already as high as the screen allows, 672 of its 720 lines, so wider is all it can get:
+
+  | *Picture width* | on the screen | |
+  |---|---|---|
+  | Square pixels | 768 x 672 | the sharpest; how it starts |
+  | As on a TV (4:3) | 896 x 672 | the shape a TV gave it; its columns are three and four screen pixels wide in turn |
+  | A little wider | 1024 x 672 | whole pixels again, a seventh wider than a TV |
+  | The whole screen | 1792 x 672 | nearly all of the 1836 the head unit leaves free; everything twice as wide as on a TV |
+
+  **None of them shows more of the game.** The console draws 256 columns and a game prepares no more, so a wider picture is the same picture, stretched. A widescreen view of the game itself is not something this emulator can make. Stretching costs nothing: the graphics chip does it. The panel stays beside the picture while there is room, with the touch buttons that still fit; with the whole screen there is neither, and a finger on the picture presses nothing. One thing to know: with *A little wider* the picture cuts the B button short, and that button still answers over its whole width, so the lowest left corner of the picture (about 60 screen pixels of it) presses B too.
+
+  ![Pad Test over the whole screen](docs/emulator-wide.png)
 - **High-resolution pictures** (512 wide, sometimes 448 lines: a few games' menus and text) are shown in the same place, each pixel one and a half of the screen's. Looked at in the emulator, that reads far better than blending them down to 256, so it is how the app starts; the setting has the other.
-- **A frame that is not seen is not drawn.** When the app has to run several frames at once to keep the game's pace, it draws the last. With the setting *Picture* on its first choice it also draws only every second frame while what it does for a frame (the emulator, and handing the picture over) takes over half a frame's time, and says so in the log; the game and its sound keep full speed either way.
+- **A frame that is not seen is not drawn.** When the app has to run several frames at once to keep the game's pace, it draws the last. With the setting *Frames drawn* on its first choice it also draws only every second frame while what it does for a frame (the emulator, and handing the picture over) takes over half a frame's time, and says so in the log; the game and its sound keep full speed either way.
 
 ### Sound
 
@@ -88,7 +100,8 @@ A game's sound plays on the car's speakers, through the [SNES game loader](loade
 | Touch buttons beside the picture | on, off |
 | Sound on the car's speakers (needs the SNES game loader; in place of the radio) | on, off |
 | Sound chip (from the next game on) | the quick one, the truer one |
-| Picture | every frame, and every second one when too slow; every frame always; every second frame always |
+| Picture width | square pixels, as on a TV (4:3), a little wider, the whole screen |
+| Frames drawn | every frame, and every second one when too slow; every frame always; every second frame always |
 | High-resolution pictures | as they are, shrunk |
 | Add games over the Wi-Fi the car is on (home, phone hotspot) | on, off |
 | Less sprite flicker | off, on |
@@ -120,10 +133,11 @@ Nearly all of it is the NES app with its names changed. What an SNES changes is 
 
 **All of this ran on a PC, on 2026-11-20. No head unit has run any of it.**
 
-- **The tests** (`npm test`): 76 pass on Node 8.17 on Linux (WSL) as root, 75 as a user (one needs root), and 68 on Windows on Node 8.17 and on Node 24 (what needs Linux is skipped there). They cover the game-file check; both cores on a cartridge the test makes itself (picture, pad, save states, battery memory, frames not drawn, high resolution, the memory never growing); the controller and the tabs; the gamepad from its USB packets to the app, with a stand-in for the program that reads it; the games and saves on disk; zipped games, from the zip's bytes to the core, and zips that are damaged or lie about their size; Pad Test played in the core, every button, its clock, its beep; games from a phone through the loader with a stand-in for the firewall; the sound through the loader, and the real player resampling from 32040 samples a second; and the Store's package being this `app/`, with both licences in it and no game but Pad Test.
+- **The tests** (`npm test`): 77 pass on Node 8.17 on Linux (WSL) as root, 76 as a user (one needs root), and 69 on Windows on Node 8.17 and on Node 24 (what needs Linux is skipped there). They cover the game-file check; both cores on a cartridge the test makes itself (picture, pad, save states, battery memory, frames not drawn, high resolution, the memory never growing); the controller and the tabs; the gamepad from its USB packets to the app, with a stand-in for the program that reads it; the games and saves on disk; zipped games, from the zip's bytes to the core, and zips that are damaged or lie about their size; Pad Test played in the core, every button, its clock, its beep; games from a phone through the loader with a stand-in for the firewall; the sound through the loader, and the real player resampling from 32040 samples a second; and the Store's package being this `app/`, with both licences in it and no game but Pad Test.
 - **The cores** match native builds of the same sources frame for frame, picture and sound ([`core/README.md`](core/README.md)).
 - **The app in the kit's emulator:** the menu, the three tabs, a game from the list, Pad Test with the keyboard as the iDrive controller (push, press, a click each way counted as they should), a 512 x 448 picture, a game sent to the loader's page over HTTP arriving in the list and a file that is no game refused with its reason on the screen. No gamepad was plugged in.
 - **Zipped games** (2026-11-21): the reader read back one game from zips made by Python's zipfile (deflated, stored, with folders and a comment, written without seeking), PowerShell's Compress-Archive and Windows' tar, on Node 8.17 and Node 24. A zipped game was played in the app in the kit's emulator. A 6 MB game unpacks and is checked in about 50 ms on this PC. No zip from a real collection has been tried.
+- **Picture width** (2026-12-09): all four widths looked at in the kit's emulator with Pad Test: its four corner marks are on the screen in each, the panel and the touch buttons that fit stay beside the three narrower ones, and with the whole screen a click where the hidden touch buttons lie counted nothing in the game. With *A little wider* a click on the picture's lowest left corner counted as B, as said above. Not on a car.
 - **Sound:** not heard by anyone yet. Measured: Pad Test's beeps through the loader's real player come out 1.000 s apart at 994 Hz (the quick sound chip) and 1002 Hz (the truer one). `node tools/sound-try.js` leaves a `.wav` to listen to.
 - **Speed on this PC** (a Ryzen 7 9800X3D, Node 8.17): 0.16 to 0.52 ms a frame for scenes without a special chip, 1.3 ms for a SuperFX demo; the NES app's core, 0.26 ms. Free test ROMs only: no commercial game has been measured.
 - **A save:** making a state (529 KB) and writing it took 0.6 to 1.1 ms on this PC. The app does that every 30 seconds while a game runs, as the NES app does, and writes into its log what it took.
@@ -221,7 +235,7 @@ The loader is installed as it is in `loader/`. A change to what it installs need
 ## Repository layout
 
 ```
-app/                  the head-unit app: app.json, main.js, snes-core.js, controls.js, library.js, unzip.js, tabs.js,
+app/                  the head-unit app: app.json, main.js, snes-core.js, controls.js, library.js, unzip.js, picture.js, tabs.js,
                       phone.js and qr.js (Add games from a phone), pad.js (a USB gamepad), sound.js and
                       caraudio.js, snes.wasm and snes-plus.wasm (the emulator, built by core/build.js),
                       games/ (the game that comes with it), roms/ (your games), LICENSE and NOTICE

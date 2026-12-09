@@ -7,7 +7,8 @@
  * second (snes-core.js). There are two builds of it, and the setting "Sound chip" picks: snes.wasm with the
  * core's own sound chip emulation, snes-plus.wasm with blargg's, which is truer and takes longer a frame.
  * Each frame is the console's own picture, 256 x 224 for nearly every game, handed to the GPU renderer as a
- * pixel image and shown three times as big, pixel for pixel. Its sound goes to the SNES game loader, which
+ * pixel image and shown three times as big, pixel for pixel, or wider by the setting "Picture width" (picture.js).
+ * Its sound goes to the SNES game loader, which
  * plays it into the head unit's sound mixer (sound.js), and the head unit's audio manager is asked to put that
  * on the speakers (caraudio.js): setting "Sound".
  *
@@ -46,7 +47,7 @@
  * (and behind "late": "; a call 2.40 ms, with a picture 2.61 ms", which is the whole of what this app does each
  * time the screen asks for a frame: the emulator's frames and the picture handed to the renderer).
  * A frame's time is the emulator's alone (pad in, one frame, its sound taken). Frames that are run to catch up
- * are not drawn, and with the setting "Picture" neither is every second one: "not drawn". "Skipped" are frames
+ * are not drawn, and with the setting "Frames drawn" neither is every second one: "not drawn". "Skipped" are frames
  * of the game's clock that were dropped after a stall; "late" counts calls more than half a frame behind.
  */
 const path = require('path');
@@ -59,6 +60,7 @@ const { Controls } = require('./controls');
 const { Library, mkdirp, usbFolders } = require('./library');
 const { Phone } = require('./phone');
 const { Pad, PAD, wantsOut } = require('./pad');
+const picture = require('./picture');
 const { Tabs } = require('./tabs');
 const { Sound } = require('./sound');
 const { createCarAudio } = require('./caraudio');
@@ -256,7 +258,10 @@ mgu.run({
             // copy wins, this one is for when it doesn't come)
             statusRotaryEncoderState: (v) => { if (Date.now() - ccuT > 1000) ctl.raw(v, false); },
         }, log).then((s) => log.info('controller ' + (s.error ? 'error: ' + s.error : 'subscribed')));
-        BAR.forEach((b) => ui.onClick(b, () => { if (settings.get('touch') !== false) ctl.bar(b); }));
+        // (beside a game only the buttons that are drawn there count: under a wide picture the head unit's hidden
+        // ones are still where they were, and a finger on the picture is not a button)
+        let barShown = null;             // the touch buttons drawn beside the game: a Set of their names; null: all four
+        BAR.forEach((b) => ui.onClick(b, () => { if (settings.get('touch') !== false && (view !== 'play' || !barShown || barShown.has(b))) ctl.bar(b); }));
         // a USB gamepad (setting "USB gamepad"): the SNES game loader reads it while a game runs (pad.js)
         // On the tabs its D-pad moves as the controller's pushes do, A chooses, LB and RB go to the tab to the
         // left and right. In a game every one of the SNES pad's buttons is the game's, L and R too: both sticks
@@ -332,7 +337,7 @@ mgu.run({
         const stat = { n: 0, ms: 0, worst: 0, drawn: 0, drawnMs: 0, skipped: 0, late: 0, since: 0, calls: 0, callMs: 0, pictures: 0, pictureMs: 0 };
         let drewNow = false;             // the call in hand drew a picture
         let said = null;                 // the last ten seconds, for the panel beside the picture
-        let half = false, tick = 0;      // every second frame is not drawn (setting "Picture": always, or while it is too slow)
+        let half = false, tick = 0;      // every second frame is not drawn (setting "Frames drawn": always, or while it is too slow)
         function report() {
             if (stat.n) {
                 const secs = (mono() - stat.since) / 1000, mean = stat.ms / stat.n, notDrawn = stat.n - stat.drawn;
@@ -342,7 +347,7 @@ mgu.run({
                     '; a call ' + (stat.calls ? (stat.callMs / stat.calls).toFixed(2) : '-') + ' ms, with a picture ' + (stat.pictures ? (stat.pictureMs / stat.pictures).toFixed(2) : '-') + ' ms' +
                     '; picture ' + pic.w + 'x' + pic.h + '; core ' + CORES[snes.name] + (saved ? '; a state of ' + saved.bytes + ' bytes saved in ' + saved.ms.toFixed(1) + ' ms' : ''));
                 saved = null;
-                // Setting "Picture", automatic: every second frame while a call of this app's (the emulator's frames
+                // Setting "Frames drawn", automatic: every second frame while a call of this app's (the emulator's frames
                 // and the picture handed over) takes over half a frame's time, every one again once a call with a
                 // picture takes under a third of it. Frames skipped do not count: they tell that the app was called
                 // late, which drawing less does not mend.
@@ -414,6 +419,7 @@ mgu.run({
             btns.forEach((b) => {
                 const bx = b.x + 6, bw = Math.min(b.x + b.w, right) - b.x - 12, lit = ctl.lit(b.id);
                 if (bw < 60) return;
+                barShown.add(b.id);
                 r.roundRect(bx, top, bw, bh, 16, lit > 0 ? C.lit : C.btn);
                 r.strokeRoundRect(bx, top, bw, bh, 16, 2, C.edge);
                 r.text(String(b.label).toUpperCase(), bx + bw / 2, top + bh / 2 + 15, 40, C.text, { align: 'center', font: 'bold' });
@@ -428,10 +434,11 @@ mgu.run({
             const stop = err ? 'The game stopped' : !game ? 'No game: BACK for the menu' : !frames ? 'Loading...' : null;
             const cv = ctx.canvas(W, H);
             const pl = cv.place;
-            // The console's picture is 256 wide and 224 (or 239) high. A high-resolution frame, when the setting has
-            // them as they are, has twice as many pixels one way or both: it is shown in the same place, each of its
-            // pixels half as big (not a whole number of the screen's: 1.5).
-            const bw = pic.w > 256 ? pic.w / 2 : pic.w, bh = pic.h > 240 ? pic.h / 2 : pic.h;
+            // The console's picture is 256 wide and 224 (or 239) high, and is drawn as high as whole screen pixels
+            // allow; how wide is the setting "Picture width" (picture.js). A high-resolution frame, when the setting
+            // has them as they are, has twice as many pixels one way or both: it is shown in the same place, each of
+            // its pixels half as big.
+            const mode = settings.get('width');
             if (pl && pl.full) {
                 // screen pixels: the whole display is ours, but for the HMI's back arrow column
                 cv.clear([0, 0, 0, 0]);
@@ -443,15 +450,15 @@ mgu.run({
                 if (left) sr.fillRect(0, colEnd, left, pl.h - colEnd, C.bg);
                 if (stop) sr.text(stop, pl.w / 2, pl.h / 2 + 10, 30, C.text, { align: 'center', font: 'bold' });
                 else {
-                    // whole screen pixels per console pixel: 3 on the 720 lines of iDrive 7
-                    const k = Math.max(1, Math.floor(Math.min(pl.h / bh, (pl.w - left) / bw)));
-                    const pw = bw * k, ph = bh * k, py = Math.round((pl.h - ph) / 2);
-                    // touch buttons: where the HMI's own (hidden) bar buttons are, so the picture goes to the right
+                    // whole screen pixels to a line: 3 on the 720 lines of iDrive 7
+                    const at = picture.size(pic, { w: pl.w - left, h: pl.h }, mode), py = Math.round((pl.h - at.h) / 2);
+                    // touch buttons: where the HMI's own (hidden) bar buttons are, so the picture goes to the right,
+                    // with a panel beside it while it leaves room for one; a picture too wide for that is in the middle
                     const btns = id7 && settings.get('touch') !== false ? ctx.display.buttons() : [];
-                    const side = btns.length > 0 && btns[btns.length - 1].x + btns[btns.length - 1].w <= pl.w - pw + 40;
-                    const px = side ? pl.w - pw : left + Math.round((pl.w - left - pw) / 2);
-                    sr.image(IMG, px, py, pw, ph);
-                    if (side) panel(sr, px, btns);
+                    const where = picture.across(at.w, pl.w, left, HMI7.btn.x, btns.length > 0);
+                    barShown = new Set();
+                    sr.image(IMG, where.x, py, at.w, at.h);
+                    if (where.side) panel(sr, where.x, btns);
                 }
                 cv.xf(1, 0, 0).append(sr).xf();
             } else {
@@ -459,8 +466,9 @@ mgu.run({
                 cv.clear(C.bg);
                 if (stop) cv.text(stop, W / 2, H / 2, 28, C.text, { align: 'center', font: 'bold' });
                 else {
-                    const k = Math.max(1, Math.floor(H / bh));
-                    cv.image(IMG, Math.round((W - bw * k) / 2), Math.round((H - bh * k) / 2), bw * k, bh * k);
+                    const at = picture.size(pic, { w: W, h: H }, mode);
+                    barShown = null;
+                    cv.image(IMG, Math.round((W - at.w) / 2), Math.round((H - at.h) / 2), at.w, at.h);
                 }
             }
             const handed = ui.image('GAME_GFX', cv);

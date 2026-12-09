@@ -1615,7 +1615,7 @@ function writePack(file, files) {
     });
     await check('store: the package holds this app/ (else: npm run build:store)', () => {
         const inPkg = (n) => { const m = members.find((x) => x.name === 'package/javascript/' + n); assert(m, n + ' is not in the package'); return m.data; };
-        [['app.js', 'main.js'], ['controls.js'], ['library.js'], ['unzip.js'], ['snes-core.js'], ['phone.js'], ['pad.js'], ['qr.js'], ['tabs.js'], ['sound.js'], ['caraudio.js'], ['snes.wasm'], ['snes-plus.wasm'], ['LICENSE'], ['NOTICE']].forEach((q) => {
+        [['app.js', 'main.js'], ['controls.js'], ['library.js'], ['unzip.js'], ['picture.js'], ['snes-core.js'], ['phone.js'], ['pad.js'], ['qr.js'], ['tabs.js'], ['sound.js'], ['caraudio.js'], ['snes.wasm'], ['snes-plus.wasm'], ['LICENSE'], ['NOTICE']].forEach((q) => {
             assert(inPkg(q[0]).equals(fs.readFileSync(path.join(ROOT, 'app', q[1] || q[0]))), 'app/' + (q[1] || q[0]) + ' changed since the package was built');
         });
         // the game in it: the app's own, as it is in app/games/
@@ -1704,6 +1704,36 @@ function writePack(file, files) {
         const bar = spec.screens.find((s) => s.name === 'GAME').buttons.map((b) => b[0]);
         assert.deepStrictEqual(bar, ['BTN_SELECT', 'BTN_START', 'BTN_B', 'BTN_A']);
         bar.forEach((b) => assert(new RegExp(b + ': \'').test(main), b + ' has no name on the tabs'));
+    });
+    await check('picture: as high as whole screen pixels allow and as wide as the setting says, up to the whole screen; never wider than there is room, never narrower than square', () => {
+        const picture = require(path.join(ROOT, 'app/picture'));
+        const car = { w: 1920 - 84, h: 720 };                  // iDrive 7's screen, less the column the head unit keeps on the left
+        const of = (w, h, room) => picture.MODES.map((m) => { const s = picture.size({ w, h }, room, m); return s.w + 'x' + s.h; });
+        assert.deepStrictEqual(picture.MODES, ['square', 'tv', 'x4', 'full']);
+        assert.deepStrictEqual(of(256, 224, car), ['768x672', '896x672', '1024x672', '1792x672']);
+        assert.deepStrictEqual(of(256, 239, car), ['768x717', '956x717', '1024x717', '1792x717'], 'a game of 239 lines');
+        // a high-resolution frame goes where the plain one does
+        [[512, 448], [512, 224], [256, 448], [512, 478]].forEach((p) => assert.deepStrictEqual(of(p[0], p[1], car), of(p[0] > 256 ? p[0] / 2 : p[0], p[1] > 240 ? p[1] / 2 : p[1], car), p.join('x')));
+        // whatever the setting says that is no width is square; three screen pixels to a line on 720 lines
+        ['', undefined, 'wide', 'every'].forEach((m) => assert.deepStrictEqual(picture.size({ w: 256, h: 224 }, car, m), { k: 3, w: 768, h: 672 }));
+        // the app's own image area, where there is no renderer: two to a line
+        assert.deepStrictEqual(of(256, 224, { w: 1600, h: 520 }), ['512x448', '597x448', '768x448', '1536x448']);
+        // little room: no wider than it, and no narrower than square
+        assert.deepStrictEqual(of(256, 224, { w: 800, h: 720 }), ['768x672', '800x672', '800x672', '768x672']);
+        assert.deepStrictEqual(of(256, 224, { w: 200, h: 100 }), ['256x224', '256x224', '256x224', '256x224']);
+        assert.deepStrictEqual(picture.size({ w: 0, h: 0 }, car, 'full'), { k: 1, w: 0, h: 0 }, 'no picture yet');
+        // across the screen: at the right edge with the panel beside it while that has room, else in the middle
+        const at = (w, wanted) => picture.across(w, 1920, 84, 132, wanted);
+        assert.deepStrictEqual([768, 896, 1024, 1792].map((w) => at(w, true)), [{ x: 1152, side: true }, { x: 1024, side: true }, { x: 896, side: true }, { x: 106, side: false }]);
+        assert.deepStrictEqual(at(768, false), { x: 618, side: false }, 'no touch buttons wanted: the picture in the middle');
+        [768, 896, 1024, 1792].forEach((w) => { const a = at(w, true); assert(a.x >= 84 && a.x + w <= 1920, w + ' wide is not all on the screen'); });
+        // the setting's choices are these widths, and it starts square
+        const set = spec.settings.find((s) => s.key === 'width');
+        assert(set && set.default === 'square', 'the setting "Picture width"');
+        assert.deepStrictEqual(set.options.map((o) => o[0]), picture.MODES);
+        // under a wide picture the head unit's hidden touch buttons are still there: only those drawn count
+        const main = fs.readFileSync(path.join(ROOT, 'app/main.js'), 'utf8');
+        assert(/barShown\.has\(b\)/.test(main) && /barShown\.add\(b\.id\)/.test(main) && /picture\.size\(pic, /.test(main), 'main.js does not go by picture.js, or takes taps on buttons it did not draw');
     });
     await check('app: every file of the app and the loader is code this Node reads (the head unit\'s is Node 8); every setting the app asks for is one it has', () => {
         const files = ['app', 'loader', 'tools', 'core', 'games', 'bakeoff'].reduce((all, d) => all.concat(fs.readdirSync(path.join(ROOT, d)).filter((f) => /\.js$/.test(f)).map((f) => path.join(ROOT, d, f))), []);
