@@ -1,8 +1,8 @@
 {
   "id": "clucraft_snes",
   "title": "SNES",
-  "description": "Super Nintendo games on the iDrive (the Snes9x emulator, in its libretro form snes9x2005; for non-commercial use only). Comes with one small free game, Pad Test. Your own .sfc and .smc files, zipped or not, come from a phone (Add games shows a code to scan; needs the SNES game loader from this source), from a folder \"snes\" on a USB stick, or are copied to the head unit. Played with an Xbox pad on a cable (needs the SNES game loader); the iDrive controller steers the menus and is enough for a slow game. A short main menu; the list of games, Add games and the settings as tabs on one drawn screen; the game pixel for pixel, as high as the screen and as wide as a setting says, up to the whole screen; BACK returns to the menu and saves. Sound on the car's speakers, with the SNES game loader (it takes the place of the radio while a game runs; a setting switches it off)",
-  "version": "0.3.0",
+  "description": "Super Nintendo games on the iDrive (the Snes9x emulator, in its libretro form snes9x2005; for non-commercial use only). Comes with one small free game, Pad Test. Your own .sfc and .smc files, zipped or not, come from a phone (Add games shows a code to scan; needs the SNES game loader from this source), from a folder \"snes\" on a USB stick, or are copied to the head unit. The games are a shelf of cards with their covers: the phone's page finds a game's box art by its name or takes a picture you pick, and a .png named like its game on the USB stick is a cover too. Played with an Xbox pad on a cable (needs the SNES game loader); the iDrive controller steers the menus and is enough for a slow game. A short main menu; the games, Add games and the settings as tabs on one drawn screen; the game pixel for pixel, as high as the screen and as wide as a setting says, up to the whole screen; BACK returns to the menu and saves. Sound on the car's speakers, with the SNES game loader (it takes the place of the radio while a game runs; a setting switches it off)",
+  "version": "0.4.0",
   "vendor": "clucraft",
   "loggingId": "OACA",
   "maxDiskUsage": 134217728,
@@ -69,24 +69,28 @@
     {
       "key": "parkedOnly",
       "label": "Parked only (pauses while driving)",
+      "group": "Play",
       "type": "bool",
       "default": true
     },
     {
       "key": "resume",
       "label": "Carry on where the game was left",
+      "group": "Play",
       "type": "bool",
       "default": true
     },
     {
       "key": "pad",
       "label": "USB gamepad (Xbox pad on a cable; needs the SNES game loader)",
+      "group": "Controls",
       "type": "bool",
       "default": true
     },
     {
       "key": "padButtons",
       "label": "Gamepad buttons",
+      "group": "Controls",
       "type": "choice",
       "default": "place",
       "options": [
@@ -97,6 +101,7 @@
     {
       "key": "press",
       "label": "Controller press",
+      "group": "Controls",
       "type": "choice",
       "default": "b",
       "options": [["b", "B"], ["a", "A"], ["y", "Y"], ["x", "X"], ["start", "Start"]]
@@ -104,6 +109,7 @@
     {
       "key": "turnR",
       "label": "Controller turn right",
+      "group": "Controls",
       "type": "choice",
       "default": "a",
       "options": [["a", "A"], ["b", "B"], ["y", "Y"], ["x", "X"], ["l", "L"], ["r", "R"], ["start", "Start"], ["select", "Select"], ["none", "Nothing"]]
@@ -111,6 +117,7 @@
     {
       "key": "turnL",
       "label": "Controller turn left",
+      "group": "Controls",
       "type": "choice",
       "default": "start",
       "options": [["start", "Start"], ["select", "Select"], ["b", "B"], ["a", "A"], ["y", "Y"], ["x", "X"], ["l", "L"], ["r", "R"], ["none", "Nothing"]]
@@ -118,18 +125,21 @@
     {
       "key": "touch",
       "label": "Touch buttons beside the picture",
+      "group": "Controls",
       "type": "bool",
       "default": true
     },
     {
       "key": "sound",
       "label": "Sound on the car's speakers (needs the SNES game loader; in place of the radio)",
+      "group": "Sound",
       "type": "bool",
       "default": true
     },
     {
       "key": "soundChip",
       "label": "Sound chip (from the next game on)",
+      "group": "Sound",
       "type": "choice",
       "default": "fast",
       "options": [
@@ -140,6 +150,7 @@
     {
       "key": "width",
       "label": "Picture width",
+      "group": "Picture",
       "type": "choice",
       "default": "square",
       "options": [
@@ -152,6 +163,7 @@
     {
       "key": "draw",
       "label": "Frames drawn",
+      "group": "Picture",
       "type": "choice",
       "default": "auto",
       "options": [
@@ -163,6 +175,7 @@
     {
       "key": "hires",
       "label": "High-resolution pictures (some games' text)",
+      "group": "Picture",
       "type": "choice",
       "default": "full",
       "options": [
@@ -173,14 +186,23 @@
     {
       "key": "joinedWifi",
       "label": "Add games over the Wi-Fi the car is on (home, phone hotspot)",
+      "group": "Games",
       "type": "bool",
       "default": true
     },
     {
       "key": "flicker",
       "label": "Less sprite flicker",
+      "group": "Picture",
       "type": "bool",
       "default": false
+    },
+    {
+      "key": "covers",
+      "label": "Game covers (off: a tile for every game)",
+      "group": "Games",
+      "type": "bool",
+      "default": true
     }
   ]
 }

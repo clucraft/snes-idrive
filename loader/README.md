@@ -13,9 +13,11 @@ It is optional. Without it the app starts and shows its games, which then come f
 1. In the MGU Store, from the source `clucraft/snes-idrive`: install **SNES** first, then **SNES game loader**.
 2. **Restart the head unit once** (the Store's Settings → Restart head unit). The loader's socket is made at a start, and the head unit only then knows the loader as something that may stop without the unit restarting.
 3. In the SNES app: **Add games from a phone**. With the phone on the same Wi-Fi as the car, scan the code and pick the files. That is the Wi-Fi the car has joined, such as your home Wi-Fi or the phone's own hotspot; or the car's own Wi-Fi, which a phone is on for wireless CarPlay or through the car's hotspot.
-4. **BACK** closes the page. The games are in the app's list.
+4. **BACK** closes the page. The games are on the app's shelf, with their covers.
 
-The page can also take a game out again. It works while the screen with the code is up, for 15 minutes after the last game at most.
+**Covers** (since 0.3.0). The page finds each game's box art by its name and sends it after the game; a game it finds none for has *Pick a picture*, which takes any picture on the phone, and *Find cover* to look again. The switch *Find covers by name* at the top turns the lookup off. See [A game's cover](#a-games-cover).
+
+The page can also take a game out again, and its cover with it. It works while the screen with the code is up, for 15 minutes after the last game at most.
 
 ## What runs, and as whom
 
@@ -35,6 +37,19 @@ The page can also take a game out again. It works while the screen with the code
 - **What it takes:** files with an SNES cartridge's header in them (`games.js`, `romInfo`: the header is looked for where a LoROM, a HiROM and an ExHiROM game have it, behind a copier's 512 bytes or not, and weighed as Snes9x weighs it; a wrong checksum does not rule a file out). 8 MB and those 512 bytes at most a game, 96 MB and 1000 games in all, under a name with folders and odd characters taken out, ending in `.sfc` or `.smc`. They go to the app's `data/roms/` folder, which the service finds itself; a request cannot name a folder.
 - **A `.zip` is unpacked on the way** (since 0.2.0; `unzip.js`, the app's own file): the page takes a `.zip` of up to 9 MB, unpacks the files in it that are named `.sfc` or `.smc`, 20 at most, and saves each as the game it is, by the same rules as a game sent by itself. No zip is ever written to the head unit. A zip says how big each file in it is, and that is not believed: a file is given up on as soon as more comes out than it said, so one that unpacks to gigabytes costs a fraction of a second and no memory to speak of. A zip without a game, with a password, damaged, or of a kind that is not read is refused with the reason, on the phone and on the car's screen.
 - **It cannot restart the head unit by crashing.** No core file reaches the head unit's crash handler (`LimitCORE=1`), the Store lists the units with the head unit's recovery manager, and a service that keeps failing to start is left stopped.
+
+## A game's cover
+
+The app shows its games as cards with their covers (the SNES app from 0.4.0). A cover is a PNG named like its game, in `covers/` beside the games folder in the app's data folder.
+
+- **The phone does the looking, not the car.** The page asks `raw.githubusercontent.com` for `libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/<the game's name>.png`, under the game's own name and under its title with the usual region endings (`(USA)`, `(World)`, `(Europe)`, `(Japan)`, `(USA, Europe)`). That is the [libretro thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) collection, named the way game collections name their files. **The head unit makes no request to anyone**; a phone that has no internet while it is on the car's Wi-Fi finds none, and says so. What the phone sends to GitHub is the names of the games it looks up.
+- **The phone makes it small:** 256 pixels each way at most, which is the size the app shows it at (the head unit draws a picture without smoothing), and sends it as a PNG, 320 KB at most.
+- **What the loader takes** (`covers.js`): a PNG by its signature, its header and the layout of its parts; 8 bits a channel, RGB or RGBA, not interlaced, 256 pixels each way at most, 320 KB at most; for a game that is in the games folder, under that game's name with `.png`; 16 MB of covers in all. It does not unpack the picture. The app does, when it shows it, and gives up as soon as more comes out than the header's 256 x 256 allows (`app/png.js`), so a picture that lies about its size costs a refusal and no memory.
+- **Written as the app's user,** by the same page and the same rules as a game: to a temporary name first, never through a link someone left there.
+- **The page's own rules** (its Content-Security-Policy) let it reach itself and `raw.githubusercontent.com`, show pictures from itself and from the phone, and nothing else.
+- **It goes with its game:** removing a game on the page removes its cover; *No cover* beside a game that has one removes the cover alone, and *Change cover* puts another in its place.
+
+What has run, on a PC (2026-12-11): the routes and the refusals in the tests, against the real page over HTTP, as root with the app's user and a folder as a car has them; the page itself in a desktop Chromium acting as a phone, with the collection stood in for (a cover found by name, none found, one picked by hand, the cover arriving in the folder and read by the app). The collection's address and that it answers a page on another site were checked by hand that day. **No real phone has opened this page with covers, and nothing of it has run on a car.**
 
 ## A USB gamepad
 

@@ -17,9 +17,9 @@
  *         opens the HMI's own screen of the settings (SETTINGS, the kit's): a finger works on its rows,
  *         so they can be reached whatever steers the drawn screen.
  *   GAME  the one drawn screen ("chrome": false). It shows the game on the whole screen, or, while no
- *         game is on it, three pages under a row of tabs (tabs.js): Games, the list to pick from; Add
- *         games, a QR code for the page the SNES game loader opens on the car Wi-Fi (phone.js, qr.js;
- *         loader/ in the repository), and what came in; Settings. BACK (the HMI's own) returns to the
+ *         game is on it, three pages under a row of tabs (tabs.js): Games, a shelf of cards to pick from,
+ *         each with its cover (covers.js); Add games, a QR code for the page the SNES game loader opens on the
+ *         car Wi-Fi (addpage.js, phone.js; loader/ in the repository), and what came in; Settings. BACK (the HMI's own) returns to the
  *         menu. All of it is on this one screen because the GPU renderer draws one screen of an app, and
  *         on a car a second drawn screen stayed empty (the NES app's finding). The tabs are steered by the
  *         controller, a USB gamepad, and the four buttons on the touchscreen: a finger on the page itself
@@ -27,7 +27,9 @@
  *
  * Games are .sfc and .smc files, or a .zip with one in it (library.js): one comes with the app (app/games/); your own are in
  * <the app's data folder>/roms/ on the head unit (copied there, or sent from a phone), in a folder
- * "snes" on a USB stick, or packed into the app from app/roms/ by a build on a PC.
+ * "snes" on a USB stick, or packed into the app from app/roms/ by a build on a PC. A game's cover is a .png
+ * of its name: in <the app's data folder>/covers/ (the phone's page sends it with the game), or beside the game
+ * on the USB stick. A game without one has a tile of its own on its card.
  *
  * Controls: a USB gamepad is how this is played (setting "USB gamepad", on at first; pad.js; the SNES game
  * loader reads it): an Xbox pad's buttons are the SNES pad's twelve, by where they are, and both sticks
@@ -62,9 +64,11 @@ const { Phone } = require('./phone');
 const { Pad, PAD, wantsOut } = require('./pad');
 const picture = require('./picture');
 const { Tabs } = require('./tabs');
+const { Covers } = require('./covers');
+const { cards } = require('./cards');
+const addpage = require('./addpage');
 const { Sound } = require('./sound');
 const { createCarAudio } = require('./caraudio');
-const { qr } = require('./qr');
 
 const W = 1600, H = 520, IMG = 1;
 const BAR = ['BTN_SELECT', 'BTN_START', 'BTN_B', 'BTN_A'];
@@ -72,10 +76,13 @@ const MAX_STEP = 6;                                 // frames run at once at mos
 const KEEP_MS = 30000;                              // while playing: battery memory and state saved this often
 const LOG_MS = 10000;                               // while playing: the line about the frame's time this often
 const CORES = { fast: 'snes.wasm', plus: 'snes-plus.wasm' };   // setting "Sound chip"
-const HELD_MS = 400, AGAIN_MS = 90;                 // a gamepad's D-pad held on the tabs: it moves on after, and then every
-const BAR_TABS = { BTN_SELECT: 'Tab', BTN_START: 'Up', BTN_B: 'Down', BTN_A: 'OK' };   // the touch buttons while the tabs show
+const HELD_MS = 400, AGAIN_MS = 110;                // a gamepad's D-pad held on the tabs: it moves on after, and then every
+const PAGE_H = 548;                                 // the tabs' page is laid out this high at least (tabs.js: a card, and where the focus is in the list)
+const ACCENT = '#6a5ae0';                           // this app's colour on the tabs (the NES app's is red, the PS1 app's blue)
+// what the page "Add games" says of this app (addpage.js)
+const WORDS = { files: '.sfc, .smc or .zip files', loader: 'SNES game loader', folder: 'snes' };
 const NAMES = { a: 'A', b: 'B', x: 'X', y: 'Y', l: 'L', r: 'R', start: 'Start', select: 'Select' };
-const C = { bg: '#000000', text: '#e8eaed', dim: '#8c939c', key: '#ffffff', btn: '#1a1e24', edge: '#4a525c', lit: '#c8102e', good: '#7ddc8a', bad: '#ff8f8f', paper: '#ffffff', ink: '#000000' };
+const C = { bg: '#000000', text: '#e8eaed', dim: '#8c939c', key: '#ffffff', btn: '#1a1e24', edge: '#4a525c', lit: ACCENT, good: '#7ddc8a', bad: '#ff8f8f' };
 /** milliseconds on a monotonic clock (the wall clock can jump: GPS / network time sync) */
 function mono() { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; }
 
@@ -109,7 +116,8 @@ mgu.run({
         });
         // (libRev counts up when the games found are others than before: the drawn list follows it)
         let libRev = 0, libKey = '';
-        const scan = () => { lib.scan(); const k = lib.games.map((g) => g.id).join('/'); if (k !== libKey) { libKey = k; libRev++; } };
+        // (and when a game's cover came, or what is kept of it changed: its card says so)
+        const scan = () => { lib.scan(); const k = lib.games.map((g) => g.id + (g.cover ? 'c' : g.art ? 'a' : '') + (g.state ? 's' : '') + (g.sram ? 'b' : '')).join('/'); if (k !== libKey) { libKey = k; libRev++; } };
         scan();
         log.info('snes: ' + lib.games.length + ' game(s); more go on a USB stick (folder "snes") or into ' + romDir);
 
@@ -218,8 +226,8 @@ mgu.run({
         /** what the game's screen shows from now on: the game ('play'), or a page of the tabs */
         function show(v) {
             if (v === view) return;
-            // (games sent from a phone are in the list once the page is left)
-            if (view === 'add') { phone.close(); scan(); }
+            // (games sent from a phone are in the list once the page is left, and their covers read anew)
+            if (view === 'add') { phone.close(); scan(); covers.reset(); }
             view = v;
             pageKey = null;
             if (v !== 'play' && tabs.name !== v) tabs.open(v);
@@ -263,8 +271,8 @@ mgu.run({
         let barShown = null;             // the touch buttons drawn beside the game: a Set of their names; null: all four
         BAR.forEach((b) => ui.onClick(b, () => { if (settings.get('touch') !== false && (view !== 'play' || !barShown || barShown.has(b))) ctl.bar(b); }));
         // a USB gamepad (setting "USB gamepad"): the SNES game loader reads it while a game runs (pad.js)
-        // On the tabs its D-pad moves as the controller's pushes do, A chooses, LB and RB go to the tab to the
-        // left and right. In a game every one of the SNES pad's buttons is the game's, L and R too: both sticks
+        // On the tabs its D-pad moves as the controller's pushes do (held, it moves on), A chooses, LB and RB go
+        // to the tab to the left and right. In a game every one of the SNES pad's buttons is the game's, L and R too: both sticks
         // pressed in together, or the Xbox button, leave it for the list of games.
         let padWas = 0, again = null;            // the pad's buttons before; a direction held: { ev, bit, at: when it moves on }
         const padSteer = (b) => {
@@ -279,7 +287,7 @@ mgu.run({
             [[PAD.UP, 'N'], [PAD.DOWN, 'S'], [PAD.LEFT, 'W'], [PAD.RIGHT, 'E']].forEach((d) => {
                 if (!(down & d[0])) return;
                 tabs.input({ push: d[1] });
-                again = d[1] === 'N' || d[1] === 'S' ? { ev: { push: d[1] }, bit: d[0], at: Date.now() + HELD_MS } : null;
+                again = { ev: { push: d[1] }, bit: d[0], at: Date.now() + HELD_MS };
             });
             if (again && !(b & again.bit)) again = null;
             if (down & (PAD.A | PAD.START)) tabs.input({ press: true });
@@ -484,103 +492,30 @@ mgu.run({
         let addRec = null, pageKey = null;       // the tabs as they were last drawn, and what they were drawn from
         // (setting "Add games over the Wi-Fi the car is on", on at first: the page on a Wi-Fi the head unit has joined too)
         const joinedWifi = () => settings.get('joinedWifi') !== false;
-        const phone = new Phone({ socket: process.env.SNES_LOADER_SOCK || config.loaderSocket, log, joined: joinedWifi, onChange: () => { pageKey = null; } });
+        // (a game that came in is counted beside the tabs at once; its card and cover are there when the page is left)
+        const phone = new Phone({ socket: process.env.SNES_LOADER_SOCK || config.loaderSocket, log, joined: joinedWifi, onChange: () => { if (view === 'add' && !going) scan(); pageKey = null; } });
+        // the games' covers (setting "Game covers", on at first): read as their cards come on screen (covers.js)
+        const covers = new Covers({ dir: lib.coverDir, setImage, log, onChange: () => { pageKey = null; } });
+        // what a card says of its game, and its buttons (cards.js)
+        const card = cards({ lib, romDir, resume: () => settings.get('resume') !== false, live: (g) => !!game && game.id === g.id && snes.loaded });
         const tabs = new Tabs({
+            name: 'SNES', accent: ACCENT,
             games: () => lib.games, current: () => game || lib.last(), settings,
-            onPlay: (g, fresh) => (fresh ? play(g, true) : pick(g)),
+            about: card.about, actions: card.actions,
+            onAct: (g, id) => (id === 'fresh' ? play(g, true) : pick(g)),
+            cover: (g) => (settings.get('covers') !== false ? covers.id(g) : 0), frame: () => covers.frame(),
+            empty: ['Send your .sfc, .smc or .zip files from a phone: the tab "Add games".', 'Or put them in a folder "snes" on a USB stick.'],
+            words: { ok: 'A', tabs: 'LB and RB', noPad: 'BACK: the menu. Games want a USB gamepad' },
+            addHints: ['Games and covers are in the tab "Games" as they arrive', 'USB stick: a .png named like its game is its cover'],
             onTab: (name) => show(name),
-            // (the page of a phone's code is laid out 1600 x 520: as much smaller as the tabs leave it room)
-            drawAdd: (r, x, y, k, h) => { const s = Math.min(1, h / H); addPage(r, driving(), phone.state, x + 40 * k * (1 - s), y, k * s); },
+            drawAdd: (r, x, y, k, w, h) => addpage.draw(r, x, y, k, w, h, { wait: driving(), state: phone.state, joined: joinedWifi(), words: WORDS }),
         });
         ui.onVisible((name, on) => {
             if (name !== 'GAME') return;
             pageKey = null;
-            if (!on) { phone.close(); if (view === 'add') scan(); menu(); }
+            if (!on) { phone.close(); if (view === 'add') { scan(); covers.reset(); } menu(); }
         });
         settings.onChange(() => { pageKey = null; });
-        /** a QR code as dark runs on white paper, as big as fits a square of `side` at x, y */
-        function code(cv, text, x, y, side) {
-            const q = qr(text), k = Math.max(1, Math.floor(side / (q.size + 8))), at = Math.round((side - q.size * k) / 2);
-            cv.fillRect(x, y, side, side, C.paper);
-            for (let row = 0; row < q.size; row++) {
-                for (let col = 0; col < q.size; col++) {
-                    if (!q.modules[row * q.size + col]) continue;
-                    let end = col;
-                    while (end + 1 < q.size && q.modules[row * q.size + end + 1]) end++;
-                    cv.fillRect(x + at + col * k, y + at + row * k, (end - col + 1) * k, k, C.ink);
-                    col = end;
-                }
-            }
-        }
-        /**
-         * The page: what to scan, or why there is nothing to. Laid out W x H, and drawn on r k times as big
-         * with its top left corner at x0, y0.
-         */
-        function addPage(r, wait, s, x0, y0, k) {
-            const page = s.page;
-            const X = (x) => Math.round(x0 + x * k), Y = (y) => Math.round(y0 + y * k);
-            const text = (t, x, y, size, colour, opts) => r.text(t, X(x), Y(y), size * k, colour, opts);
-            const fits = (t, size, max) => fit(r, t, size * k, null, max * k);
-            const lines = (list, x, y, size, colour, step) => list.forEach((t, i) => text(t, x, y + i * (step || size + 14), size, colour, { literal: true }));
-            if (wait) {
-                text('Parked only', 80, 150, 44, C.text, { font: 'bold' });
-                lines(['The code to scan shows when the car stands.', 'Settings: Parked only.'], 80, 220, 30, C.dim);
-            } else if (s.step === 'open' && page.url) {
-                // which Wi-Fi the code is for: one the head unit has joined, or its own (the loader says: nets)
-                const nets = page.nets || [], joined = !!nets[0] && nets[0].kind === 'joined';
-                code(r, page.url, X(60), Y(40), Math.round(440 * k));
-                text('Scan with your phone', 560, 86, 44, C.text, { font: 'bold' });
-                lines([joined ? '1   The phone on the same Wi-Fi as the car (your home Wi-Fi, or the phone\'s own hotspot)'
-                    : '1   The phone on the car\'s Wi-Fi (wireless CarPlay, or its hotspot)',
-                    '2   Scan the code with the camera and pick your games: .sfc, .smc or .zip files',
-                    '3   The games you send are in the tab "Games"'], 560, 146, 28, C.dim, 44);
-                text(fits(page.url, 24, 900), 560, 290, 24, C.dim, { literal: true });
-                const recent = (page.saved || []).slice(-4);
-                recent.forEach((g, i) => {
-                    const y = 346 + i * 40, bad = !!g.refused, side = Math.round(16 * k);
-                    r.fillRect(X(560), Y(y - 20), side, side, bad ? C.bad : C.good);
-                    text(fits(bad ? g.name + ': ' + g.refused : g.name + (g.removed ? ' removed' : g.replaced ? ' replaced' : ' added'), 28, 880), 592, y, 28, bad ? C.bad : C.good, { literal: true });
-                });
-                if (!recent.length && /^failed/.test(page.firewall || '')) lines(['The head unit\'s firewall could not be opened:', fits(page.firewall, 24, 900)], 560, 346, 24, C.bad);
-                // the car's own Wi-Fi is up as well: a phone on wireless CarPlay is on that one, and this code is not for it
-                else if (!recent.length && joined && nets.some((n) => n.kind === 'car')) {
-                    lines(['A phone on wireless CarPlay is on the car\'s own Wi-Fi instead. For that, switch off', '"Add games over the Wi-Fi the car is on" in the tab "Settings".'], 560, 346, 24, C.dim);
-                }
-            } else if (s.step === 'open' && joinedWifi()) {
-                text('No Wi-Fi to send over', 80, 150, 44, C.text, { font: 'bold' });
-                lines(['Connect the car to the Wi-Fi your phone is on: your home Wi-Fi, or the phone\'s own hotspot.', 'Or connect the phone for wireless CarPlay. The code to scan shows here then.'], 80, 220, 30, C.dim);
-            } else if (s.step === 'open') {
-                text('The car\'s Wi-Fi is off', 80, 150, 44, C.text, { font: 'bold' });
-                lines(['Switch on the car\'s hotspot, or connect the phone for wireless CarPlay.', 'The code to scan shows here then.'], 80, 220, 30, C.dim);
-            } else if (s.step === 'missing') {
-                text('This needs the SNES game loader', 80, 130, 44, C.text, { font: 'bold' });
-                lines(['Install "SNES game loader" in the MGU Store, from the source this app came from,', 'and restart the head unit once.',
-                    '', 'Without it: put your .sfc, .smc or .zip files in a folder "snes" on a USB stick.'], 80, 200, 30, C.dim);
-            } else if (s.step === 'refused') {
-                text('Restart the head unit once', 80, 150, 44, C.text, { font: 'bold' });
-                lines(['The SNES game loader was installed before this app and does not know it yet.', 'Settings in the MGU Store: Restart head unit.'], 80, 220, 30, C.dim);
-            } else if (s.step === 'failed') {
-                text('The page did not open', 80, 150, 44, C.text, { font: 'bold' });
-                lines([fits(String(s.error || ''), 30, 1400)], 80, 220, 30, C.bad);
-            } else {
-                text('Opening the page...', 80, 150, 44, C.text, { font: 'bold' });
-            }
-        }
-        /** the touch buttons under the tabs (the HMI's own, hidden: as beside the game), and what else steers them */
-        function strip(r, btns) {
-            const top = HMI7.barTop + 10, bh = r.h - top - 10;
-            let end = HMI7.btn.x;
-            btns.forEach((b) => {
-                const bx = b.x + 6, bw = b.w - 12;
-                r.roundRect(bx, top, bw, bh, 16, ctl.lit(b.id) > 0 ? C.lit : C.btn);
-                r.strokeRoundRect(bx, top, bw, bh, 16, 2, C.edge);
-                r.text(String(BAR_TABS[b.id] || b.label).toUpperCase(), bx + bw / 2, top + bh / 2 + 15, 40, C.text, { align: 'center', font: 'bold' });
-                end = b.x + b.w;
-            });
-            if (r.w - end < 560) return;
-            r.text('Controller: turn or push to move, press to choose', end + 36, top + 38, 24, C.dim);
-            r.text(pad.name ? 'Gamepad: D-pad and A; LB and RB for the tabs' : 'BACK: the menu. Games want a USB gamepad', end + 36, top + 78, 24, C.dim);
-        }
         /** a frame of the game's screen while it shows the tabs (render) */
         function tabsFrame() {
             const now = Date.now();
@@ -594,27 +529,31 @@ mgu.run({
             const btns = id7 && settings.get('touch') !== false ? ctx.display.buttons() : [];
             const notice = err || (wait ? 'Parked only: the games wait while the car moves' : null);
             const cur = game || lib.last();
-            const key = [tabs.rev, view, notice, libRev, cur ? cur.id : '', btns.map((b) => (ctl.lit(b.id) > 0 ? 1 : 0)).join(''), pad.name,
+            const key = [tabs.rev, view, notice, libRev, covers.rev, cur ? cur.id : '', btns.map((b) => (ctl.lit(b.id) > 0 ? 1 : 0)).join(''), pad.name,
                 full, pl ? pl.w + 'x' + pl.h + '@' + pl.scale : 'no renderer'].join('|');
             const fresh = key !== pageKey;
             if (fresh) {
-                // drawn anew only when what it shows changed (tabs.rev; phone.js and the settings say so too), or where it goes
+                // drawn anew only when what it shows changed (tabs.rev; phone.js, covers.js and the settings say so too), or where it goes
                 pageKey = key;
-                const info = { notice, bad: !!err };
+                const info = { notice, bad: !!err, status: lib.games.length + (lib.games.length === 1 ? ' game' : ' games'), pad: settings.get('pad') !== false ? pad.name || null : undefined };
                 if (full) {
-                    // screen pixels, as the game's picture: the whole display but for the HMI's back arrow column
+                    // screen pixels, as the game's picture: the whole display but for the HMI's back arrow column.
+                    // One of the page's pixels is one of the screen's: a cover is drawn at the size it is kept at.
                     addRec = new Recorder(pl.w, pl.h);
                     const left = id7 ? HMI7.left : 0, colEnd = id7 ? HMI7.colEnd : 0;
                     addRec.fillRect(left, 0, pl.w - left, pl.h, C.bg);
                     if (left) addRec.fillRect(0, colEnd, left, pl.h - colEnd, C.bg);
-                    // the page ends over the touch buttons, where there are any
-                    const bottom = btns.length ? HMI7.barTop - 8 : pl.h - 20;
-                    const k = Math.min((pl.w - left - 40) / W, (bottom - 20) / H);
-                    tabs.draw(addRec, left + (pl.w - left - W * k) / 2, 20, k, (bottom - 20) / k, info);
-                    if (btns.length) strip(addRec, btns);
+                    // the page ends over the touch buttons, where there are any; else over what steers it, in words
+                    const top = HMI7.barTop + 10, bar = BAR.map((id) => btns.find((b) => b.id === id)).filter(Boolean);
+                    tabs.draw(addRec, left, 0, 1, pl.w - left, bar.length ? HMI7.barTop - 8 : pl.h - 112, info);
+                    const end = bar.length ? bar[bar.length - 1].x + bar[bar.length - 1].w : left + 4;
+                    tabs.drawBar(addRec, bar.map((b) => ({ x: b.x + 6, y: top, w: b.w - 12, h: pl.h - top - 10, lit: ctl.lit(b.id) > 0 })),
+                        pl.w - end >= 560 ? { x: end + 36, y: bar.length ? top : pl.h - 112, w: pl.w - end - 76 } : null);
                 } else {
+                    // the app's own image area: the page as much smaller as that takes
+                    const k = Math.min(1, H / PAGE_H);
                     addRec = new Recorder(W, H, { textScale: pl ? pl.scale : 1 });
-                    tabs.draw(addRec, 0, 0, 1, H, info);
+                    tabs.draw(addRec, 0, 0, k, W / k, H / k, info);
                 }
             }
             // without the renderer the HMI keeps the picture it has; the renderer wants a frame every second at least
