@@ -18,7 +18,12 @@
  * Kept per game in <data>/saves/: <game>.srm (the cartridge's battery memory) and <game>.state (where
  * the game stood when it was last left). A state is the emulator core's own: the one of another core (the
  * setting "Sound chip" picks between two) is kept beside it as <game>.<core>.state, and neither is handed to
- * the other. <data>/last.json names the game played last.
+ * the other. <data>/last.json names the game played last. A scan notes for each game which of the two it has
+ * (game.state, game.sram): its card says so (tabs.js).
+ *
+ * A game's cover is a .png named as the game (covers.js draws it): in <data>/covers/, where the page a phone
+ * sends games through puts it (game.cover), or beside the game in its own folder, a USB stick's as a rule
+ * (game.art), from which one is made for the covers folder the first time it is shown.
  */
 const fs = require('fs');
 const path = require('path');
@@ -28,6 +33,7 @@ const unzip = require('./unzip');
 const MAGIC = 'MGUPACK1';
 const ROM_RE = /\.(sfc|smc|zip)$/i;                 // what is listed
 const GAME_RE = /\.(sfc|smc)$/i, ZIP_RE = /\.zip$/i;
+const ART_RE = /\.png$/i;                           // a cover, or a picture to make one of
 const MAX_ROM = (8 << 20) + 512;                   // the biggest game taken, and a copier's header in front of it
 const MAX_ZIP = MAX_ROM + (1 << 20);               // the biggest .zip read: a game that did not shrink, and what else is in it
 
@@ -108,35 +114,56 @@ function usbFolders(roots, names) {
 class Library {
     /**
      * opts: { packs: [data packs with games, the app's own], dirs: [folders with .sfc and .smc files],
-     *         more: () => [folders that come and go, looked up at each scan], dataDir, log }
+     *         more: () => [folders that come and go, looked up at each scan], dataDir, coverDir (<dataDir>/covers), log }
      */
     constructor(opts) {
         this.o = opts;
         this.log = opts.log || console;
         this.saveDir = path.join(opts.dataDir, 'saves');
+        this.coverDir = opts.coverDir || path.join(opts.dataDir, 'covers');
         this.lastFile = path.join(opts.dataDir, 'last.json');
         this.games = [];
         this.packs = null;
     }
 
-    /** Look for games: [{ id, title, file, dir | null, pack | null }] by title. */
+    /**
+     * Look for games: [{ id, title, file, dir | null, pack | null, cover | null, art | null, state, sram }] by title.
+     * cover: its picture in the covers folder; art: a .png of its name beside it; state, sram: what is kept of it.
+     */
     scan() {
         const found = new Map();                 // lower-case file name -> game
-        const add = (file, dir, pack) => {
-            const name = path.basename(file);
-            found.set(name.toLowerCase(), { id: name.replace(ROM_RE, '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60) + '-' + hash(name.toLowerCase()), title: titleOf(name), file, dir, pack });
+        /** the pictures among a folder's files: a game's name in lower case -> the picture's file name */
+        const pictures = (names) => { const m = new Map(); names.forEach((n) => { if (ART_RE.test(n) && n[0] !== '.') m.set(n.slice(0, -4).toLowerCase(), n); }); return m; };
+        let covers = new Map(), saves = [];
+        try { covers = pictures(fs.readdirSync(this.coverDir)); } catch (e) { /* none yet */ }
+        try { saves = fs.readdirSync(this.saveDir); } catch (e) { /* none yet */ }
+        // <game>.state and <game>.<core>.state are both a place to carry on from
+        const states = new Set(), srams = new Set(saves.filter((n) => /\.srm$/.test(n)).map((n) => n.slice(0, -4)));
+        saves.filter((n) => /\.state$/.test(n)).forEach((n) => { const stem = n.slice(0, -6); states.add(stem); states.add(stem.replace(/\.[A-Za-z0-9]+$/, '')); });
+        const add = (file, dir, pack, art) => {
+            const name = path.basename(file), base = name.replace(ROM_RE, '').toLowerCase();
+            const id = name.replace(ROM_RE, '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60) + '-' + hash(name.toLowerCase());
+            found.set(name.toLowerCase(), {
+                id, title: titleOf(name), file, dir, pack,
+                cover: covers.has(base) ? path.join(this.coverDir, covers.get(base)) : null,
+                art: art && art.has(base) ? path.join(dir, art.get(base)) : null,
+                state: states.has(id), sram: srams.has(id),
+            });
         };
         if (!this.packs) this.packs = (this.o.packs || []).map(openPack).filter(Boolean);
         this.packs.forEach((pack) => pack.names.filter((n) => ROM_RE.test(n)).forEach((n) => add(n, null, pack)));
         (this.o.dirs || []).concat(this.o.more ? this.o.more() : []).forEach((dir) => {
             let list = [];
             try { list = fs.readdirSync(dir); } catch (e) { return; }
-            list.filter((n) => ROM_RE.test(n)).forEach((n) => add(n, dir, null));
+            const art = pictures(list);
+            list.filter((n) => ROM_RE.test(n)).forEach((n) => add(n, dir, null, art));
         });
         this.games = Array.from(found.values()).sort((a, b) => a.title.toLowerCase() < b.title.toLowerCase() ? -1 : a.title.toLowerCase() > b.title.toLowerCase() ? 1 : 0);
         return this.games;
     }
     byId(id) { return this.games.find((g) => g.id === id) || null; }
+    /** how big the game's file is, in bytes; null for one that came with the app */
+    size(g) { try { return g.dir ? fs.statSync(path.join(g.dir, g.file)).size : null; } catch (e) { return null; } }
 
     /** the game's file as it is (a .zip still zipped), or null */
     read(g) {
@@ -175,14 +202,15 @@ class Library {
     }
     /* (core: '' for the app's first core, a name for another; dropState drops every core's) */
     state(g, core) { return this._get(g, (core ? '.' + core : '') + '.state'); }
-    setState(g, b, core) { return this._put(g, (core ? '.' + core : '') + '.state', b); }
+    setState(g, b, core) { const ok = this._put(g, (core ? '.' + core : '') + '.state', b); if (ok) g.state = true; return ok; }
     dropState(g) {
         let names = [];
         try { names = fs.readdirSync(this.saveDir); } catch (e) { return; }
         names.forEach((n) => { if (n.indexOf(g.id + '.') === 0 && /\.state$/.test(n)) { try { fs.unlinkSync(path.join(this.saveDir, n)); } catch (e) { /* gone */ } } });
+        g.state = false;
     }
     sram(g) { return this._get(g, '.srm'); }
-    setSram(g, b) { return this._put(g, '.srm', b); }
+    setSram(g, b) { const ok = this._put(g, '.srm', b); if (ok) g.sram = true; return ok; }
 
     /** the game played last (still there), or null */
     last() {

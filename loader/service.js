@@ -14,7 +14,9 @@
  *   {"cmd":"status"}   -> {"ok":true,"version":"...","app":true,"page":{...}}
  *   {"cmd":"open"}     -> the same, with the page open: {"open":true,"url":"http://172.16.222.97:8494/<token>/",
  *                         "urls":[...],"nets":[{"kind":"car","name":"wlan_bridge","url":"..."}],"until":<ms>,
- *                         "firewall":"...","saved":[{"name","size","replaced"}],"note":"..."}
+ *                         "firewall":"...","saved":[{"name","size","replaced","removed","refused","cover"}],"note":"..."}
+ *                         (cover: true once the game's cover came from the phone too, false when the phone
+ *                         found none for its name; "coverOnly": the line is about a cover alone, of a game sent before)
  *                         and {"event":"page","page":{...}} to that connection whenever the page changes
  *   {"cmd":"open","joined":true}   the same, on a Wi-Fi the head unit has joined too (a home network, a
  *                         phone's hotspot: kind "joined"), which is then the first of "nets" and the "url".
@@ -58,11 +60,12 @@ const path = require('path');
 const crypto = require('crypto');
 const { fork } = require('child_process');
 const games = require('./games');
+const covers = require('./covers');
 const firewall = require('./nft');
 const pads = require('./pad');
 const sounds = require('./sound');
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const PORT = 8494;                  // (the MGU Store's own page is 8470; other apps' pages 8490 to 8492; the NES game loader's 8493)
 const PAGE_MINUTES = 15;
 const REFRESH_MS = 5000;            // the car Wi-Fi's addresses and the firewall rules are looked at this often
@@ -180,7 +183,7 @@ function createService(opts) {
         const as = o.asSelf ? {} : { uid: app.uid, gid: app.gid };
         let child;
         try {
-            child = fork(path.join(__dirname, 'page.js'), [JSON.stringify({ token, port: o.port, dir: games.GAMES })],
+            child = fork(path.join(__dirname, 'page.js'), [JSON.stringify({ token, port: o.port, dir: games.GAMES, covers: covers.COVERS })],
                 Object.assign({ cwd: app.data, env: { PATH: process.env.PATH || '/usr/bin:/bin' }, stdio: ['ignore', 'inherit', 'inherit', 'ipc'], execArgv: [] }, as));
         } catch (e) {
             log('the page did not start: ' + e.message);
@@ -195,6 +198,15 @@ function createService(opts) {
                 mine.until = Date.now() + o.pageMinutes * 60000;
                 mine.saved = mine.saved.concat([{ name: String(m.name || '').slice(0, 80), size: m.size | 0, replaced: !!m.replaced, removed: m.event === 'removed', refused: m.event === 'refused' ? String(m.why || 'not taken').slice(0, 120) : null }]).slice(-KEPT);
                 log(m.event === 'saved' ? 'saved ' + m.name + ' (' + m.size + ' bytes)' : m.event === 'removed' ? 'removed ' + m.name : 'refused ' + m.name + ': ' + m.why);
+                changed();
+            } else if (m.event === 'cover') {
+                // a game's cover came after it, or the phone found none: said with the game, when that is still in the list
+                lastUse = Date.now();
+                mine.until = Date.now() + o.pageMinutes * 60000;
+                const name = String(m.name || '').slice(0, 80), found = m.found === true;
+                const of = mine.saved.filter((g) => g.name === name && !g.removed && !g.refused).pop();
+                if (of) of.cover = found; else mine.saved = mine.saved.concat([{ name, size: 0, replaced: false, removed: false, refused: null, coverOnly: true, cover: found }]).slice(-KEPT);
+                log(found ? 'the cover of ' + name + ' saved' : 'no cover found for ' + name);
                 changed();
             } else if (m.event === 'listening') {
                 if (m.error) log('the page cannot listen on ' + m.error);
