@@ -8,6 +8,10 @@
 
 > **Your iDrive 7 head unit must be rooted to use this**, as for every app of the idrive7-apps kit. Rooting is done with the community tool [idrive7-8-ssh-root](https://github.com/cauliflowermossgrape/idrive7-8-ssh-root); it can wipe the head unit's coding, delete BMW Digital Key pairings and, at worst, brick the unit. The [NES project's README](https://github.com/clucraft/nes-idrive#rooting-your-head-unit) has what to know before you start. The emulator on a PC needs no root.
 
+![The games screen: a shelf of cards with the games' covers. The game played last is in a wide card at the left with Continue and Start over, more cards follow to its right, and four touch buttons are at the bottom](docs/tabs-games.png)
+
+*New in 0.4.0: **the games are a shelf of cards with their covers.** The page a phone sends games through finds each game's box art by its name and sends it along, or takes a picture you pick; a game without a cover gets a tile of its own. More pictures and how it is steered: [The games screen](#the-games-screen). (The games and covers in the picture are made up for it.)*
+
 ![Pad Test, the game that comes with the app, in the kit's emulator: the controls and the frame time on the left, the game on the right](docs/emulator-pad-test.png)
 
 *Pad Test in the app, as the head unit's 1920 x 720 screen would show it (the kit's emulator on a PC).*
@@ -33,24 +37,30 @@
 
 ### The games screen
 
-![The games as a shelf of cards with their covers: the one played last in a wide card at the left with Continue and Start over, more cards to its right, the letters the titles begin with under them, four touch buttons at the bottom](docs/tabs-games.png)
+Since 0.4.0 the games are **a shelf of cards**, each with its cover (the picture at the top of this page). The one played last comes first, then every game by title. It is the same screen in the [NES](https://github.com/clucraft/nes-idrive) and [PS1](https://github.com/clucraft/ps1-idrive) apps, each in its own colour.
 
-*The games screen as the app draws it for the head unit's 1920 x 720 screen (its own drawing code, played into the kit's software canvas on a PC). The games and covers in these pictures are made up for them.*
+| | |
+|---|---|
+| ![Further along the shelf: the fourth card in focus, with Start over picked](docs/tabs-games-more.png) | ![The same shelf without covers: every card has a tile of blocks in colours of its own](docs/tabs-no-covers.png) |
+| Further along the shelf, with *Start over* in focus. | Without covers: every game has a tile made from its name. |
+| ![Add games: the code to scan and what came in](docs/tabs-add.png) | ![The settings in two columns, by group](docs/tabs-settings.png) |
+| *Add games*: the code to scan, and what came in, with its cover or without. | *Settings*: by group; push left or right, or press, to change one. |
 
-Since 0.4.0 the games are **a shelf of cards**, each with its cover. The one played last comes first, then every game by title.
+*These pictures and the one at the top of the page are the app's own drawing code, for the head unit's 1920 x 720 screen, played into the kit's software canvas on a PC (`node tools/shots.js`). The games and covers in them are made up for the pictures.*
 
 - **The card in focus is the wide one at the left:** the cover, the game's name, what is kept of it (a saved game, a battery save), where it is (on the car, a USB stick) and its buttons, ***Continue*** or ***Play***, and ***Start over*** for a game that has a place to carry on from. The cards after it follow to the right; under them, which card of how many, and the letters the titles begin with.
 - **Steering:** turn the controller, or push it right and left, to go along the shelf; press to play; push down for *Start over*, up for the tabs. A gamepad's D-pad and A do the same, LB and RB change tabs. A finger has the four buttons under the page: the next tab, a card back, a card on, play. (The page itself takes no touch: the head unit gives a drawn screen none.)
 - **A cover is a small PNG named like its game.** It gets to the car in two ways:
   - **From the phone, with the game.** The page that sends games looks each one's box art up by its name in the [libretro thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) collection on GitHub, **on the phone's own connection: the car fetches nothing and needs no internet.** Collections name their files the way that collection does (`Game Name (USA).sfc`), so most are found. For one that is not, or when the phone has no internet while it is on the car's Wi-Fi, *Pick a picture* on the page takes any picture on the phone. The switch *Find covers by name* on the page turns the lookup off. The phone makes the picture as small as the card shows it (256 pixels) before it sends it.
+
+    <img src="docs/phone-covers.png" alt="The page on the phone: the switch Find covers by name, three games sent, and the games in the car: two with the covers found for them, one without and with the buttons Find cover and Pick a picture" width="300">
+
+    *The page on a phone (a desktop Chromium acting as an iPhone; the collection is stood in for by the made-up covers of the pictures above).*
+
   - **On a USB stick,** a `.png` beside the game with the game's name (`Game Name (USA).png`, up to 1024 pixels each way) is its cover. The app makes it small once and keeps that.
 - **A game without a cover has a tile of its own,** a pattern and colours made from its name, so the shelf never has a hole. The setting *Game covers* off gives every game its tile.
 - Covers live in `covers/` beside `roms/` in the app's data folder, 16 MB of them at most, and go when their game is removed on the phone's page.
-
-| | |
-|---|---|
-| ![Add games: the code to scan and what came in](docs/tabs-add.png) | ![The settings in two columns, by group](docs/tabs-settings.png) |
-| *Add games*: the code to scan, and what came in, with its cover or without. | *Settings*: by group; push left or right, or press, to change one. |
+- **What you need for it:** the app 0.4.0 and, for covers from the phone, the SNES game loader 0.3.0. With an older loader the shelf is there and the games have their tiles.
 
 ### Controls
 
